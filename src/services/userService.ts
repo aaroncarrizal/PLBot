@@ -3,8 +3,11 @@ import { UserDTO } from '../dto/userDto';
 
 class UserService {
   public async createUser(userDTO: UserDTO): Promise<IUser> {
-    const user = new User(userDTO);
-    return user.save();
+    return User.findOneAndUpdate(
+      { discordId: userDTO.discordId },
+      { $set: { ...userDTO } },
+      { upsert: true, new: true },
+    );
   }
 }
 

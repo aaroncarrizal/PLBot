@@ -7,13 +7,15 @@ export default {
     .setName('latest-gp')
     .setDescription('Replies with the latest F1 Grand Prix'),
   async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
+
     try {
       const latestMeeting = await getMeeting('latest');
       const embed = await buildGPInfoEmbed(latestMeeting);
-      await interaction.reply({ embeds: [embed] });
+      await interaction.editReply({ embeds: [embed] });
     } catch (error) {
       console.error(error);
-      await interaction.reply(
+      await interaction.editReply(
         'There was an error getting the next Grand Prix.',
       );
     }

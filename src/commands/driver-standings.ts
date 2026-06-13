@@ -7,6 +7,7 @@ export default {
     .setName('driver-standings')
     .setDescription('Replies with the current driver standings'),
   async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
 
     try {
       const driverStandings = await getCurrentDriverStandings();
@@ -46,10 +47,10 @@ export default {
       // const footerEmbed = new EmbedBuilder().setDescription(`[View Full Standings](https://openf1.org/championships/f1/2026/drivers)`);
       // embeds.push(footerEmbed)
 
-      await interaction.reply({ embeds: embeds });
+      await interaction.editReply({ embeds: embeds });
     } catch (error) {
       console.error(error);
-      await interaction.reply('There was an error getting the driver standings.');
+      await interaction.editReply('There was an error getting the driver standings.');
     }
   },
 };

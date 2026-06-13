@@ -8,15 +8,16 @@ export default {
     .setName('next-gp')
     .setDescription('Replies with the next F1 Grand Prix'),
   async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
 
     try {
       const latestMeeting = await getMeeting('latest');
       const nextMeeting = await getMeeting(latestMeeting.meeting_key + 1)
       const embed = await buildGPInfoEmbed(nextMeeting)
-      await interaction.reply({ embeds: [embed] });
+      await interaction.editReply({ embeds: [embed] });
     } catch (error) {
       console.error(error);
-      await interaction.reply('There was an error getting the next Grand Prix.');
+      await interaction.editReply('There was an error getting the next Grand Prix.');
     }
   },
 };

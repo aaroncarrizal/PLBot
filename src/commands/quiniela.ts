@@ -14,6 +14,8 @@ export default {
         .setDescription('The user to get the quiniela for')
         .setRequired(false)),
   async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
+
     try {
       const targetUser = interaction.options.getUser('user');
       const driverStandings = await getCurrentDriverStandings();
@@ -29,7 +31,7 @@ export default {
           .setDescription(table)
           .setThumbnail(targetUser.displayAvatarURL());
 
-        await interaction.reply({ embeds: [embed] });
+        await interaction.editReply({ embeds: [embed] });
       } else {
         const allUsers = await User.find({});
 
@@ -58,11 +60,11 @@ export default {
           return embed;
         }));
 
-        await interaction.reply({ embeds: embeds.slice(0, 10) });
+        await interaction.editReply({ embeds: embeds.slice(0, 10) });
       }
     } catch (error) {
       console.error(error);
-      await interaction.reply('Your quiniela is fucked up my boy.');
+      await interaction.editReply('Your quiniela is fucked up my boy.');
     }
   },
 };
