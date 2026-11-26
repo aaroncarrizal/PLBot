@@ -12,8 +12,20 @@ import {
   escapeMarkdown,
 } from 'discord.js';
 import { categories, WrappedCategory } from '../wrapped/categories';
-import { currentWrappedYear, getWrapped, getWrappedStats, LeaderboardEntry, WrappedResults, WrappedStats } from '../services/wrappedService';
+import {
+  currentWrappedYear,
+  daysUntilWrapped,
+  getWrapped,
+  getWrappedStats,
+  isWrappedOpen,
+  LeaderboardEntry,
+  WRAPPED_OPENS,
+  WrappedResults,
+  WrappedStats,
+} from '../services/wrappedService';
 import { renderCategorySlide, renderCover } from '../wrapped/renderSlides';
+import { renderUserCard } from '../wrapped/renderUserCard';
+import { renderTeaser } from '../wrapped/renderTeaser';
 import { renderPodium } from '../wrapped/renderPodium';
 
 // Error notices are shown only to whoever hit them; everything else is public.
@@ -90,17 +102,34 @@ const leaderboardView = async (results: WrappedResults, category: WrappedCategor
   };
 };
 
-const userEmbed = (results: WrappedResults, userId: string, year: number) => {
-  const embed = new EmbedBuilder();
-  let displayName: string | undefined;
-  for (const category of categories) {
-    const entries = results.get(category.id)!;
-    const entry = entries.find((e) => e.userId === userId);
-    if (!entry) return null;
-    displayName = entry.displayName;
-    embed.addFields({ name: category.name, value: `#${entry.rank} of ${entries.length} - ${fmt(entry, category)}`, inline: true });
+// User cards live as long as the results they were drawn from
+const userCardCache = new WeakMap<WrappedResults, Map<string, Promise<Buffer | null>>>();
+
+const userCard = (results: WrappedResults, userId: string, year: number) => {
+  let cards = userCardCache.get(results);
+  if (!cards) userCardCache.set(results, (cards = new Map()));
+  let card = cards.get(userId);
+  if (!card) {
+    card = renderUserCard(results, userId, year);
+    card.catch(() => cards.delete(userId));
+    cards.set(userId, card);
   }
-  return embed.setTitle(`${escapeMarkdown(displayName ?? 'Unknown')}'s Wrapped ${year}`);
+  return card;
+};
+
+// The teaser only changes once a day (the countdown), so keep the latest one
+let teaserCache: { key: string; image: Promise<Buffer> } | null = null;
+
+const teaserImage = () => {
+  const year = currentWrappedYear();
+  const days = daysUntilWrapped();
+  const key = `${year}:${days}`;
+  if (teaserCache?.key !== key) {
+    const image = renderTeaser(year, days, `December ${WRAPPED_OPENS.day}, ${year}`);
+    image.catch(() => (teaserCache = null));
+    teaserCache = { key, image };
+  }
+  return teaserCache.image;
 };
 
 export default {
@@ -123,6 +152,17 @@ export default {
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
+    if (!isWrappedOpen(interaction.user.id)) {
+      await interaction.deferReply();
+      try {
+        const teaser = await teaserImage();
+        await interaction.editReply({ files: [new AttachmentBuilder(teaser, { name: 'wrapped-soon.png' })] });
+      } catch (error) {
+        console.error(error);
+        await interaction.editReply(`Wrapped ${currentWrappedYear()} drops on December ${WRAPPED_OPENS.day}.`);
+      }
+      return;
+    }
     await interaction.deferReply();
     try {
       if (!interaction.inCachedGuild()) {
@@ -135,12 +175,12 @@ export default {
       const results = await getWrapped(interaction.guild, year);
 
       if (user) {
-        const embed = userEmbed(results, user.id, year);
-        if (!embed) {
+        const card = await userCard(results, user.id, year);
+        if (!card) {
           await interaction.editReply(`${escapeMarkdown(user.username)} isn't a member of this server (or is a bot).`);
           return;
         }
-        await interaction.editReply({ embeds: [embed.setThumbnail(user.displayAvatarURL())] });
+        await interaction.editReply({ files: [new AttachmentBuilder(card, { name: 'wrapped-user.png' })] });
       } else if (categoryId) {
         const category = categories.find((c) => c.id === categoryId)!;
         await interaction.editReply(await leaderboardView(results, category, year, 0));
@@ -165,6 +205,13 @@ export default {
     const [, action, categoryId, yearText, pageText] = interaction.customId.split(':');
     const category = categories.find((c) => c.id === categoryId);
     if (action !== 'page' || !category || !interaction.inCachedGuild()) return;
+    if (!isWrappedOpen(interaction.user.id)) {
+      await interaction.reply({
+        content: `Wrapped ${currentWrappedYear()} drops on December ${WRAPPED_OPENS.day}. No peeking.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
     // Recomputing can take longer than Discord's 3 second limit once the cache expires
     await interaction.deferUpdate();
     try {

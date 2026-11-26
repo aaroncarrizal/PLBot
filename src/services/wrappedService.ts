@@ -50,6 +50,8 @@ const localParts = (date: Date) => {
   const day = Number(parts.day);
   return {
     year,
+    month,
+    day,
     hour: Number(parts.hour),
     weekday: WEEKDAYS.indexOf(parts.weekday),
     dayNumber: Date.UTC(year, month - 1, day) / 86_400_000,
@@ -194,3 +196,21 @@ export const getWrapped = async (guild: Guild, year: number): Promise<WrappedRes
 export const getWrappedStats = async (guild: Guild, year: number): Promise<WrappedStats> => (await load(guild, year)).stats;
 
 export const currentWrappedYear = () => localParts(new Date()).year;
+
+/** /wrapped opens on this day each year, in the server's timezone. */
+export const WRAPPED_OPENS = { month: 12, day: 14 };
+
+/** User IDs that can use /wrapped before it opens, for testing (WRAPPED_TESTERS, comma-separated). */
+const TESTERS = new Set((process.env.WRAPPED_TESTERS ?? '').split(',').map((id) => id.trim()).filter(Boolean));
+
+/** Whole days from today (server timezone) until this year's opening day; 0 or less once it's open. */
+export const daysUntilWrapped = (now = new Date()) => {
+  const { year, dayNumber } = localParts(now);
+  return Date.UTC(year, WRAPPED_OPENS.month - 1, WRAPPED_OPENS.day) / 86_400_000 - dayNumber;
+};
+
+export const isWrappedOpen = (userId: string, now = new Date()) => {
+  if (TESTERS.has(userId)) return true;
+  const { month, day } = localParts(now);
+  return month > WRAPPED_OPENS.month || (month === WRAPPED_OPENS.month && day >= WRAPPED_OPENS.day);
+};
