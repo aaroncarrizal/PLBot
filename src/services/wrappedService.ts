@@ -18,7 +18,17 @@ export interface LeaderboardEntry {
 /** Per category: every present, non-bot member, best first. */
 export type WrappedResults = Map<string, LeaderboardEntry[]>;
 
-const cache = new Map<string, { at: number; results: WrappedResults }>();
+/** Server-wide numbers for the year. */
+export interface WrappedStats {
+  totalMessages: number;
+  /** People who sent at least one message, including ones who have since left */
+  posters: number;
+  /** Busiest day as a UTC midnight date standing for the local calendar day */
+  busiestDay: { date: Date; messages: number } | null;
+  topChannel: { channelId: string; name: string | null; messages: number } | null;
+}
+
+const cache = new Map<string, { at: number; results: WrappedResults; stats: WrappedStats }>();
 
 const partsFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: WRAPPED_TZ,
@@ -27,7 +37,10 @@ const partsFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   hour: '2-digit',
   hourCycle: 'h23',
+  weekday: 'short',
 });
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const localParts = (date: Date) => {
   const parts: Record<string, string> = {};
@@ -38,6 +51,7 @@ const localParts = (date: Date) => {
   return {
     year,
     hour: Number(parts.hour),
+    weekday: WEEKDAYS.indexOf(parts.weekday),
     dayNumber: Date.UTC(year, month - 1, day) / 86_400_000,
   };
 };
@@ -53,10 +67,25 @@ const longestStreak = (days: Set<number>) => {
   return best;
 };
 
-/** Raw scores per category, from one pass over the year's messages. */
+const increment = <K>(map: Map<K, number>, key: K, amount = 1) => map.set(key, (map.get(key) ?? 0) + amount);
+
+const largest = <K>(map: Map<K, number>) => {
+  let best: [K, number] | null = null;
+  for (const entry of map) if (!best || entry[1] > best[1]) best = entry;
+  return best;
+};
+
+/** Raw scores per category and server-wide counts, from one pass over the year's messages. */
 const computeScores = async (guildId: string, year: number) => {
   const scores = new Map<string, Map<string, number>>(categories.map((c) => [c.id, new Map()]));
   const daysByUser = new Map<string, Set<number>>();
+  const messagesByDay = new Map<number, number>();
+  const messagesByChannel = new Map<string, number>();
+  // For average categories: running [sum, count] per user
+  const averages = new Map<string, Map<string, [number, number]>>(
+    categories.filter((c) => c.kind === 'average').map((c) => [c.id, new Map()]),
+  );
+  let totalMessages = 0;
 
   // A day of slack on each side, then filter by the local-time year.
   const cursor = WrappedMessage.find(
@@ -64,20 +93,30 @@ const computeScores = async (guildId: string, year: number) => {
       guildId,
       createdAt: { $gte: new Date(Date.UTC(year - 1, 11, 31)), $lt: new Date(Date.UTC(year + 1, 0, 2)) },
     },
-    { userId: 1, createdAt: 1, content: 1, attachments: 1, mentions: 1, replyToUserId: 1, reactionCount: 1 },
+    { userId: 1, channelId: 1, createdAt: 1, content: 1, attachments: 1, mentions: 1, replyToUserId: 1, reactionCount: 1 },
   )
-    .lean<(WrappedMessageData & { createdAt: Date })[]>()
+    .lean<(WrappedMessageData & { createdAt: Date; channelId: string })[]>()
     .cursor();
 
   for await (const msg of cursor) {
     const local = localParts(msg.createdAt);
     if (local.year !== year) continue;
 
+    totalMessages++;
+    increment(messagesByDay, local.dayNumber);
+    increment(messagesByChannel, msg.channelId);
+
+    const ctx = { hour: local.hour, weekday: local.weekday };
     for (const category of categories) {
-      if (category.kind !== 'credit') continue;
-      const categoryScores = scores.get(category.id)!;
-      for (const [userId, amount] of category.credit(msg, { hour: local.hour })) {
-        categoryScores.set(userId, (categoryScores.get(userId) ?? 0) + amount);
+      if (category.kind === 'credit') {
+        const categoryScores = scores.get(category.id)!;
+        for (const [userId, amount] of category.credit(msg, ctx)) increment(categoryScores, userId, amount);
+      } else if (category.kind === 'average') {
+        const amount = category.measure(msg);
+        if (amount === null) continue;
+        const sums = averages.get(category.id)!;
+        const current = sums.get(msg.userId) ?? [0, 0];
+        sums.set(msg.userId, [current[0] + amount, current[1] + 1]);
       }
     }
 
@@ -87,12 +126,25 @@ const computeScores = async (guildId: string, year: number) => {
   }
 
   for (const category of categories) {
-    if (category.kind !== 'streak') continue;
     const categoryScores = scores.get(category.id)!;
-    for (const [userId, days] of daysByUser) categoryScores.set(userId, longestStreak(days));
+    if (category.kind === 'streak') {
+      for (const [userId, days] of daysByUser) categoryScores.set(userId, longestStreak(days));
+    } else if (category.kind === 'average') {
+      for (const [userId, [sum, count]] of averages.get(category.id)!) {
+        if (count >= category.minMessages) categoryScores.set(userId, Math.round(sum / count));
+      }
+    }
   }
 
-  return scores;
+  const busiestDay = largest(messagesByDay);
+  const topChannel = largest(messagesByChannel);
+  return {
+    scores,
+    totalMessages,
+    posters: daysByUser.size,
+    busiestDay: busiestDay ? { date: new Date(busiestDay[0] * 86_400_000), messages: busiestDay[1] } : null,
+    topChannel: topChannel ? { channelId: topChannel[0], messages: topChannel[1] } : null,
+  };
 };
 
 type Member = { userId: string; displayName: string; avatarUrl: string };
@@ -108,12 +160,12 @@ const rank = (scores: Map<string, number>, members: Member[]) => {
   return entries;
 };
 
-export const getWrapped = async (guild: Guild, year: number): Promise<WrappedResults> => {
+const load = async (guild: Guild, year: number) => {
   const key = `${guild.id}:${year}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.results;
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit;
 
-  const [scores, fetchedMembers] = await Promise.all([computeScores(guild.id, year), guild.members.fetch()]);
+  const [{ scores, ...counts }, fetchedMembers] = await Promise.all([computeScores(guild.id, year), guild.members.fetch()]);
   const members = [...fetchedMembers.values()]
     .filter((m) => !m.user.bot)
     .map((m): Member => ({
@@ -125,8 +177,20 @@ export const getWrapped = async (guild: Guild, year: number): Promise<WrappedRes
   const results: WrappedResults = new Map(
     categories.map((c: WrappedCategory) => [c.id, rank(scores.get(c.id)!, members)]),
   );
-  cache.set(key, { at: Date.now(), results });
-  return results;
+  const stats: WrappedStats = {
+    ...counts,
+    topChannel: counts.topChannel && {
+      ...counts.topChannel,
+      name: guild.channels.cache.get(counts.topChannel.channelId)?.name ?? null,
+    },
+  };
+  const entry = { at: Date.now(), results, stats };
+  cache.set(key, entry);
+  return entry;
 };
+
+export const getWrapped = async (guild: Guild, year: number): Promise<WrappedResults> => (await load(guild, year)).results;
+
+export const getWrappedStats = async (guild: Guild, year: number): Promise<WrappedStats> => (await load(guild, year)).stats;
 
 export const currentWrappedYear = () => localParts(new Date()).year;

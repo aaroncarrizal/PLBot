@@ -5,6 +5,8 @@
 // - Other categories: give a `credit` function that, for one message, returns
 //   which users get points and how many. Stored message text means new
 //   categories apply to the whole year without re-scanning Discord.
+// - Averages: give a `measure` function (null skips the message) and a minimum
+//   message count; the score is the user's average, rounded.
 // - The one exception is `streak`, which is computed across days, not per message.
 
 export interface WrappedMessageData {
@@ -19,6 +21,8 @@ export interface WrappedMessageData {
 export interface MessageContext {
   /** Hour of day (0-23) in the server's timezone */
   hour: number;
+  /** Day of the week in the server's timezone: 0 = Sunday ... 6 = Saturday */
+  weekday: number;
 }
 
 export type Credit = [userId: string, amount: number];
@@ -36,11 +40,22 @@ export interface CreditCategory extends BaseCategory {
   credit: (msg: WrappedMessageData, ctx: MessageContext) => Credit[];
 }
 
+export interface AverageCategory extends BaseCategory {
+  kind: 'average';
+  /** The amount this message adds to its author's average, or null to leave it out */
+  measure: (msg: WrappedMessageData) => number | null;
+  /** Users with fewer measured messages score 0, so one long message can't win */
+  minMessages: number;
+}
+
 export interface StreakCategory extends BaseCategory {
   kind: 'streak';
 }
 
-export type WrappedCategory = CreditCategory | StreakCategory;
+export type WrappedCategory = CreditCategory | AverageCategory | StreakCategory;
+
+// Unicode emoji (each pictograph counts) and custom server emoji like <:pog:123> or <a:dance:123>
+const EMOJI = /\p{Extended_Pictographic}|<a?:\w+:\d+>/gu;
 
 /** A category won by whoever says `pattern` the most. The pattern must have the g flag. */
 const word = (id: string, name: string, blurb: string, unit: string, pattern: RegExp): CreditCategory => {
@@ -115,10 +130,48 @@ export const categories: WrappedCategory[] = [
     kind: 'credit',
     credit: (msg, ctx) => (ctx.hour < 5 ? [[msg.userId, 1]] : []),
   },
+  {
+    id: 'early-bird',
+    name: 'Early Bird',
+    blurb: 'Most messages between 5am and 9am',
+    unit: 'messages',
+    kind: 'credit',
+    credit: (msg, ctx) => (ctx.hour >= 5 && ctx.hour < 9 ? [[msg.userId, 1]] : []),
+  },
+  {
+    id: 'unemployed',
+    name: 'Unemployed',
+    blurb: 'Most messages during work hours, Monday to Friday 9 to 5',
+    unit: 'messages',
+    kind: 'credit',
+    credit: (msg, ctx) =>
+      ctx.weekday >= 1 && ctx.weekday <= 5 && ctx.hour >= 9 && ctx.hour < 17 ? [[msg.userId, 1]] : [],
+  },
+  {
+    id: 'novelist',
+    name: 'The Novelist',
+    blurb: 'Longest messages on average (100+ messages)',
+    unit: 'chars per message',
+    kind: 'average',
+    measure: (msg) => (msg.content ? [...msg.content].length : null),
+    minMessages: 100,
+  },
+  {
+    id: 'emoji-abuser',
+    name: 'Emoji Abuser',
+    blurb: 'Most emojis used',
+    unit: 'emojis',
+    kind: 'credit',
+    credit: (msg) => {
+      const hits = msg.content.match(EMOJI)?.length ?? 0;
+      return hits ? [[msg.userId, hits]] : [];
+    },
+  },
   word('huhman', 'Huhman', 'Said "huh" the most', 'huhs', /\bhu+h+\b/gi),
   word('chillman', 'Chillman', 'Said "chill" the most', 'chills', /\bchi+l+\b/gi),
   word('saxman', 'Saxman', 'Said "sax" the most', 'saxes', /\bsa+x+\b/gi),
   word('alchman', 'Alchman', 'Said "alch" the most', 'alchs', /\ba+l+c+h+\b/gi),
+  word('xdman', 'XDman', 'Said "xd" the most', 'xds', /\bx+d+\b/gi),
 ];
 
 // Discord allows at most 25 choices on a slash command option.

@@ -1,5 +1,6 @@
 import { createCanvas } from '@napi-rs/canvas';
-import { categories, WrappedCategory } from './categories';
+import { WrappedCategory } from './categories';
+import { categoryAccent } from './style';
 import { LeaderboardEntry } from '../services/wrappedService';
 import { drawAvatar, drawBackground, drawHeader, drawPodium, fitText, FONT, loadRemoteImage, MUTED } from '../utils/images/canvasKit';
 
@@ -9,14 +10,11 @@ const WIDTH = 1000;
 const HEIGHT = 1400;
 const LIST_SIZE = 7;
 
-// One accent per category, cycling in list order
-const ACCENTS = ['#1ed760', '#ff4632', '#f573a0', '#ffc864', '#4100f5', '#2d46b9', '#ff6437', '#509bf5', '#cdf564', '#b49bc8', '#f037a5'];
-
 const value = (entry: LeaderboardEntry, category: WrappedCategory) =>
   `${entry.value.toLocaleString('en-US')} ${category.unit}`;
 
 export const renderPodium = async (category: WrappedCategory, entries: LeaderboardEntry[], year: number) => {
-  const accent = ACCENTS[categories.indexOf(category) % ACCENTS.length];
+  const accent = categoryAccent(category);
   const shown = entries.slice(0, 3 + LIST_SIZE);
   const avatars = await Promise.all(shown.map((e) => loadRemoteImage(e.avatarUrl)));
 

@@ -1,18 +1,15 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction, AttachmentBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, AttachmentBuilder } from 'discord.js';
 import { getSeasonProgress } from '../api/OpenF1/getSeasonProgress';
 import User from '../models/user';
 import { ChartPlayer, renderQuinielaChart } from '../utils/OpenF1/renderQuinielaChart';
 import { getDiscordProfile } from '../utils/discordProfile';
-
-// While testing in a real server, replies are visible only to whoever ran the command.
-const EPHEMERAL = MessageFlags.Ephemeral;
 
 export default {
   data: new SlashCommandBuilder()
     .setName('quiniela-season')
     .setDescription("Chart of each quiniela player's points across the season"),
   async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: EPHEMERAL });
+    await interaction.deferReply();
 
     try {
       const season = new Date().getFullYear();

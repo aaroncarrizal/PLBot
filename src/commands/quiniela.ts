@@ -1,13 +1,10 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction, AttachmentBuilder, MessageFlags, escapeMarkdown } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, AttachmentBuilder, escapeMarkdown } from 'discord.js';
 import { getCurrentDriverStandings } from '../api/OpenF1/getCurrentDriverStandings';
 import { formatDriverStandings } from '../utils/OpenF1/formatDriverStandings';
 import User from '../models/user';
 import { QuinielaPlayer, renderQuinielaLeaderboard, renderQuinielaPlayer } from '../utils/OpenF1/renderQuinielaImage';
 import { sharedRanks } from '../utils/images/canvasKit';
 import { getDiscordProfile } from '../utils/discordProfile';
-
-// While testing in a real server, replies are visible only to whoever ran the command.
-const EPHEMERAL = MessageFlags.Ephemeral;
 
 export default {
   data: new SlashCommandBuilder()
@@ -18,7 +15,7 @@ export default {
         .setDescription('The user to get the quiniela for')
         .setRequired(false)),
   async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: EPHEMERAL });
+    await interaction.deferReply();
 
     try {
       const targetUser = interaction.options.getUser('user');

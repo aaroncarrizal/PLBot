@@ -30,6 +30,28 @@ export const fitText = (ctx: SKRSContext2D, text: string, maxWidth: number) => {
   return `${cut}…`;
 };
 
+/** Set `bold {size}px` font, shrinking the size (down to minSize) until text fits maxWidth. */
+export const setFittingFont = (ctx: SKRSContext2D, text: string, maxWidth: number, size: number, minSize: number, weight = 'bold') => {
+  let current = size;
+  ctx.font = `${weight} ${current}px ${FONT}`;
+  while (current > minSize && ctx.measureText(text).width > maxWidth) {
+    current -= 2;
+    ctx.font = `${weight} ${current}px ${FONT}`;
+  }
+  return current;
+};
+
+/** A version of a hex color that reads on a dark background: dark colors are mixed toward white. */
+export const readableOnDark = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (luminance >= 0.45) return hex;
+  const mix = Math.min(0.6, (0.45 - luminance) * 1.6 + 0.2);
+  const lift = (c: number) => Math.round(c + (255 - c) * mix);
+  return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`;
+};
+
 export interface AvatarOptions {
   /** Shown when the image is missing */
   fallbackText: string;

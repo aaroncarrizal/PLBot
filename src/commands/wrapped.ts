@@ -6,15 +6,17 @@ import {
   ButtonStyle,
   ChatInputCommandInteraction,
   EmbedBuilder,
+  Guild,
   MessageFlags,
   SlashCommandBuilder,
   escapeMarkdown,
 } from 'discord.js';
 import { categories, WrappedCategory } from '../wrapped/categories';
-import { currentWrappedYear, getWrapped, LeaderboardEntry, WrappedResults } from '../services/wrappedService';
+import { currentWrappedYear, getWrapped, getWrappedStats, LeaderboardEntry, WrappedResults, WrappedStats } from '../services/wrappedService';
+import { renderCategorySlide, renderCover } from '../wrapped/renderSlides';
 import { renderPodium } from '../wrapped/renderPodium';
 
-// While testing in a real server, every reply is visible only to whoever ran the command.
+// Error notices are shown only to whoever hit them; everything else is public.
 const EPHEMERAL = MessageFlags.Ephemeral;
 const PAGE_SIZE = 20;
 
@@ -23,17 +25,23 @@ const fmt = (entry: LeaderboardEntry, category: WrappedCategory) =>
 
 const name = (entry: LeaderboardEntry) => escapeMarkdown(entry.displayName);
 
-const overviewEmbed = (results: WrappedResults, year: number) => {
-  const embed = new EmbedBuilder().setTitle(`Server Wrapped ${year}`);
-  for (const category of categories) {
-    const entries = results.get(category.id)!;
-    const winners = entries.filter((e) => e.rank === 1 && e.value > 0);
-    const line = winners.length
-      ? `${winners.slice(0, 3).map(name).join(', ')}${winners.length > 3 ? ` +${winners.length - 3}` : ''} - ${fmt(winners[0], category)}`
-      : 'Nobody yet';
-    embed.addFields({ name: category.name, value: `*${category.blurb}*\n${line}` });
+// The general /wrapped: a cover slide, then one slide per category.
+// Discord allows 10 attachments per message, so the slides are sent in batches.
+const MAX_FILES = 10;
+const slidesCache = new WeakMap<WrappedResults, Promise<Buffer[]>>();
+
+const overviewSlides = (results: WrappedResults, stats: WrappedStats, guild: Guild, year: number) => {
+  let slides = slidesCache.get(results);
+  if (!slides) {
+    const slideCount = categories.length + 1;
+    slides = Promise.all([
+      renderCover({ guildName: guild.name, guildIconUrl: guild.iconURL({ extension: 'png', size: 256 }), year, stats, slideCount }),
+      ...categories.map((c, i) => renderCategorySlide(c, results.get(c.id)!, year, i + 2, slideCount)),
+    ]);
+    slides.catch(() => slidesCache.delete(results));
+    slidesCache.set(results, slides);
   }
-  return embed.setFooter({ text: 'Use /wrapped category:<name> for the full leaderboard' });
+  return slides;
 };
 
 // Rendered images live as long as the results they were drawn from (see the cache in wrappedService)
@@ -115,7 +123,7 @@ export default {
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: EPHEMERAL });
+    await interaction.deferReply();
     try {
       if (!interaction.inCachedGuild()) {
         await interaction.editReply('This command only works in a server.');
@@ -137,7 +145,15 @@ export default {
         const category = categories.find((c) => c.id === categoryId)!;
         await interaction.editReply(await leaderboardView(results, category, year, 0));
       } else {
-        await interaction.editReply({ embeds: [overviewEmbed(results, year)] });
+        const slides = await overviewSlides(results, await getWrappedStats(interaction.guild, year), interaction.guild, year);
+        const files = slides.map((slide, i) => new AttachmentBuilder(slide, { name: `wrapped-${String(i + 1).padStart(2, '0')}.png` }));
+        await interaction.editReply({
+          content: 'Open an image and swipe through. `/wrapped category:<name>` shows a full leaderboard.',
+          files: files.slice(0, MAX_FILES),
+        });
+        for (let i = MAX_FILES; i < files.length; i += MAX_FILES) {
+          await interaction.followUp({ files: files.slice(i, i + MAX_FILES) });
+        }
       }
     } catch (error) {
       console.error(error);
