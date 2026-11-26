@@ -4,6 +4,7 @@ import { formatDriverStandings } from '../utils/OpenF1/formatDriverStandings';
 import User from '../models/user';
 import { QuinielaPlayer, renderQuinielaLeaderboard, renderQuinielaPlayer } from '../utils/OpenF1/renderQuinielaImage';
 import { sharedRanks } from '../utils/images/canvasKit';
+import { getDiscordProfile } from '../utils/discordProfile';
 
 // While testing in a real server, replies are visible only to whoever ran the command.
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -35,14 +36,11 @@ export default {
         .sort((a, b) => b.total - a.total);
       const ranks = sharedRanks(scored.map(s => s.total));
 
-      // Prefer server nickname and avatar, fall back to the stored username
       const players: (QuinielaPlayer & { discordId: string })[] = await Promise.all(scored.map(async (s, i) => {
-        const member = await interaction.guild?.members.fetch(s.dbUser.discordId).catch(() => null);
-        const user = member?.user ?? await interaction.client.users.fetch(s.dbUser.discordId).catch(() => null);
+        const profile = await getDiscordProfile(interaction, s.dbUser.discordId, s.dbUser.username);
         return {
           discordId: s.dbUser.discordId,
-          name: member?.displayName ?? user?.displayName ?? s.dbUser.username,
-          avatarUrl: (member ?? user)?.displayAvatarURL({ extension: 'png', size: 256 }),
+          ...profile,
           total: s.total,
           rank: ranks[i],
           drivers: s.drivers,
