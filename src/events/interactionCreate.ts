@@ -33,5 +33,18 @@ export default {
         });
       }
     }
+
+    // Buttons are routed by custom id prefix: "<command name>:..." goes to that command's handleButton
+    if (interaction.isButton()) {
+      const commandName = interaction.customId.split(':')[0];
+      if (!/^[\w-]+$/.test(commandName)) return;
+      try {
+        const module = await import(join(__dirname, '../commands', `${commandName}.ts`));
+        const command = module.default || module;
+        await command.handleButton?.(interaction);
+      } catch (error) {
+        console.error(error);
+      }
+    }
   }
 };

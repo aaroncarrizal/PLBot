@@ -1,6 +1,11 @@
 # Use the official Bun image.
 FROM oven/bun:1
 
+# Fonts for the /wrapped podium images (the base image has none).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-color-emoji \
+  && rm -rf /var/lib/apt/lists/*
+
 # Create and change to the app directory.
 WORKDIR /usr/src/app
 

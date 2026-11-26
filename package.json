@@ -12,13 +12,15 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "bun src/index.ts",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "seed": "bun src/utils/seed.ts"
+    "seed": "bun src/utils/seed.ts",
+    "backfill": "bun src/utils/backfillWrapped.ts"
   },
   "author": "dfanso",
   "license": "ISC",
   "repository": "https://github.com/DFanso/discord-bot-boilerplate.git",
   "dependencies": {
     "@discordjs/builders": "^1.8.2",
+    "@napi-rs/canvas": "^1.2.1",
     "@swc/core": "^1.5.25",
     "@types/node": "^20.14.0",
     "axios": "^1.15.0",

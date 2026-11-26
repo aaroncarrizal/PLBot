@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits } from 'discord.js';
+import { Client, GatewayIntentBits, Partials } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -15,15 +15,17 @@ if (!TOKEN) {
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    //GatewayIntentBits.MessageContent,
-    //GatewayIntentBits.GuildMessageReactions,
+    GatewayIntentBits.MessageContent, // privileged: enable in the developer portal
+    GatewayIntentBits.GuildMessageReactions,
     //GatewayIntentBits.GuildIntegrations,
     GatewayIntentBits.GuildMessages,
     //GatewayIntentBits.DirectMessages,
-    //GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMembers, // privileged: enable in the developer portal
     //GatewayIntentBits.GuildVoiceStates,
     //GatewayIntentBits.AutoModerationExecution,
   ],
+  // Lets reaction, edit and delete events fire for messages sent before the bot started
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction],
 });
 
 // Dynamically read event files
